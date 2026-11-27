@@ -483,19 +483,35 @@ async function openDaily(i, days) {
   openModal('「' + u.username + '」每日發送紀錄', rangeBar + '<div class="muted">載入中...</div>', null, true);
   let d;
   try { d = await rpc('adm_user_daily', { p_username: u.username, p_days: days }); } catch (e) { $('mdBody').innerHTML = rangeBar + '<div class="muted">' + esc(e.message) + '</div>'; return; }
-  const byDay = {}; (d.records || []).forEach(r => { (byDay[r.day] = byDay[r.day] || []).push(r); });
+  // 2026-11-27 老闆：跟程式內的數據報表一樣——一個任務一筆（開始日），再分列各日期各發幾則。
+  // 程式 1.6.25 起任務結束會帶 daily=[{day,success,fail,skip,first,last}]；舊紀錄沒有 daily，整筆算在開始日。
+  const mmdd = (s) => String(s || '').slice(5).replace('-', '/');
+  const dayLine = (r) => {
+    const dl = Array.isArray(r.daily) ? r.daily : [];
+    if (dl.length < 2) return '';
+    return '<div class="muted" style="font-size:11px;white-space:normal">' + dl.length + ' 天：' + dl.map(x => esc(mmdd(x.day)) + ' ' + esc(x.success || 0) + ((x.fail || 0) ? '/<span style="color:#c0392b">' + esc(x.fail) + '</span>' : '')).join(' · ') + '</div>';
+  };
+  // 某一天要列的任務：有 daily 的照各天拆（那天的數字）；沒有 daily 的只掛在開始日（整筆數字）
+  const byDay = {};
+  (d.records || []).forEach(r => {
+    const dl = Array.isArray(r.daily) ? r.daily : [];
+    if (dl.length) dl.forEach(x => { (byDay[x.day] = byDay[x.day] || []).push(Object.assign({}, r, { _att: (x.success || 0) + (x.fail || 0), _s: x.success || 0, _f: x.fail || 0, _span: x.first && x.last ? x.first + '–' + x.last : '', _split: true })); });
+    else (byDay[r.day] = byDay[r.day] || []).push(Object.assign({}, r, { _att: r.total_attempted, _s: r.success_count, _f: r.fail_count, _span: '', _split: false }));
+  });
   if (!(d.daily || []).length) { $('mdBody').innerHTML = rangeBar + '<div class="muted">這段期間沒有發送紀錄</div>'; return; }
-  const tot = d.daily.reduce((a, x) => ({ t: a.t + x.tasks, at: a.at + (x.attempted || 0), s: a.s + (x.success || 0), f: a.f + (x.fail || 0) }), { t: 0, at: 0, s: 0, f: 0 });
-  let html = rangeBar + '<p class="muted" style="margin-bottom:8px">合計 ' + tot.t + ' 個任務、嘗試 ' + tot.at.toLocaleString() + '、成功 ' + tot.s.toLocaleString() + '、失敗 ' + tot.f.toLocaleString() + '。點日期展開當天任務。</p>' +
+  const tot = d.daily.reduce((a, x) => ({ at: a.at + (x.attempted || 0), s: a.s + (x.success || 0), f: a.f + (x.fail || 0) }), { at: 0, s: 0, f: 0 });
+  let html = rangeBar + '<p class="muted" style="margin-bottom:8px">合計 ' + (d.task_count != null ? d.task_count : (d.records || []).length) + ' 個任務、嘗試 ' + tot.at.toLocaleString() + '、成功 ' + tot.s.toLocaleString() + '、失敗 ' + tot.f.toLocaleString() + '。數字是每天實際送出的（跨天任務拆到各天；1.6.25 以前的舊紀錄整筆算在開始日）。點日期展開當天有在跑的任務。</p>' +
     '<div style="overflow-x:auto"><table><thead><tr><th>日期</th><th>任務數</th><th>嘗試</th><th>成功</th><th>失敗</th></tr></thead><tbody>';
   d.daily.forEach((x, k) => {
     html += '<tr class="dayrow" onclick="toggleDay(' + k + ')"><td><b>' + esc(x.day) + '</b></td><td>' + x.tasks + '</td><td>' + (x.attempted || 0) + '</td><td>' + (x.success || 0) + '</td><td>' + ((x.fail || 0) ? '<span class="chip bad">' + x.fail + '</span>' : '0') + '</td></tr>';
     const rs = byDay[x.day] || [];
-    html += '<tr class="detail" id="day' + k + '" style="display:none"><td colspan="5"><table><thead><tr><th>時間</th><th>帳號</th><th>粉專</th><th>素材</th><th>嘗試</th><th>成功</th><th>失敗</th><th>狀態</th><th>錯誤摘要</th></tr></thead><tbody>' +
-      rs.map(r => '<tr><td style="white-space:nowrap">' + esc(r.start_time || '') + (r.end_time ? '–' + esc(r.end_time) : '') + '</td><td>' + esc(r.account_id) + '</td>' +
+    html += '<tr class="detail" id="day' + k + '" style="display:none"><td colspan="5"><table><thead><tr><th>任務（開始）</th><th>當天時段</th><th>帳號</th><th>粉專</th><th>素材</th><th>當天嘗試</th><th>當天成功</th><th>當天失敗</th><th>任務合計</th><th>狀態</th><th>錯誤摘要</th></tr></thead><tbody>' +
+      rs.map(r => '<tr><td style="white-space:nowrap">' + (r.day !== x.day ? esc(mmdd(r.day)) + ' ' : '') + esc(r.start_time || '') + (r.end_time ? '–' + (r.end_day && r.end_day !== r.day ? esc(mmdd(r.end_day)) + ' ' : '') + esc(r.end_time) : '') + dayLine(r) + '</td>' +
+        '<td style="white-space:nowrap">' + esc(r._span || (r._split ? '' : '—')) + '</td><td>' + esc(r.account_id) + '</td>' +
         '<td style="max-width:160px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc((r.fanpage_url || '').replace('https://www.facebook.com/', '')) + '</td>' +
         '<td style="max-width:160px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(r.content_files || '') + '</td>' +
-        '<td>' + r.total_attempted + '</td><td>' + r.success_count + '</td><td>' + r.fail_count + '</td>' +
+        '<td>' + esc(r._att) + '</td><td>' + esc(r._s) + '</td><td>' + (r._f ? '<span class="chip bad">' + esc(r._f) + '</span>' : '0') + '</td>' +
+        '<td style="white-space:nowrap" class="muted">' + r.total_attempted + ' / ' + r.success_count + ' / ' + r.fail_count + '</td>' +
         '<td>' + (r.status === 'completed' ? '<span class="chip">完成</span>' : '<span class="chip bad">' + esc(r.status) + '</span>') + '</td>' +
         '<td class="muted" style="max-width:220px">' + esc((r.error_summary || '').slice(0, 100)) + '</td></tr>').join('') +
       '</tbody></table></td></tr>';
