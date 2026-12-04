@@ -331,7 +331,7 @@ async function loadRecords() {
       '<tr><td style="white-space:nowrap">' + esc(r.start_time || '') + '</td>' +
       '<td style="max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc((r.fanpage_url || '').replace('https://www.facebook.com/', '')) + '</td>' +
       '<td>' + r.total_attempted + '</td><td>' + r.success_count + '</td><td>' + r.fail_count + '</td>' +
-      '<td>' + (r.status === 'completed' ? '<span class="chip">完成</span>' : '<span class="chip bad">' + esc(r.status) + '</span>') + '</td>' +
+      '<td>' + (r.status === 'completed' ? '<span class="chip">完成</span>' : r.status === 'running' ? '<span class="chip">進行中</span>' : '<span class="chip bad">' + esc(r.status) + '</span>') + '</td>' +
       '<td class="muted" style="max-width:260px">' + esc((r.error_summary || '').slice(0, 120)) + '</td></tr>'
     ).join('') || '<tr><td colspan="7" class="muted">還沒有發送紀錄</td></tr>';
   } catch (e) { $('rRows').innerHTML = '<tr><td colspan="7" class="muted">' + esc(e.message) + '</td></tr>'; }
@@ -512,7 +512,7 @@ async function openDaily(i, days) {
         '<td style="max-width:160px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(r.content_files || '') + '</td>' +
         '<td>' + esc(r._att) + '</td><td>' + esc(r._s) + '</td><td>' + (r._f ? '<span class="chip bad">' + esc(r._f) + '</span>' : '0') + '</td>' +
         '<td style="white-space:nowrap" class="muted">' + r.total_attempted + ' / ' + r.success_count + ' / ' + r.fail_count + '</td>' +
-        '<td>' + (r.status === 'completed' ? '<span class="chip">完成</span>' : '<span class="chip bad">' + esc(r.status) + '</span>') + '</td>' +
+        '<td>' + (r.status === 'completed' ? '<span class="chip">完成</span>' : r.status === 'running' ? '<span class="chip">進行中</span>' : '<span class="chip bad">' + esc(r.status) + '</span>') + '</td>' +
         '<td class="muted" style="max-width:220px">' + esc((r.error_summary || '').slice(0, 100)) + '</td></tr>').join('') +
       '</tbody></table></td></tr>';
   });
