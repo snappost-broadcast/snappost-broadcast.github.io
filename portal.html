@@ -22,7 +22,7 @@
   table { width:100%; border-collapse:collapse; font-size:13.5px; }
   th,td { padding:8px 8px; border-bottom:1px solid var(--line); text-align:left; vertical-align:middle; }
   th { color:var(--sub); font-weight:600; white-space:nowrap; }
-  .chip { background:var(--chip); border-radius:6px; padding:2px 8px; font-size:12px; display:inline-block; }
+  .chip { background:var(--chip); border-radius:6px; padding:2px 8px; font-size:12px; display:inline-block; white-space:nowrap; }
   .chip.bad { background:#f7e5e0; color:var(--warn); }
   .row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
   .top { display:flex; justify-content:space-between; align-items:center; margin:14px 0; flex-wrap:wrap; gap:8px; }
@@ -47,6 +47,14 @@
   tr.dayrow { cursor:pointer; } tr.dayrow:hover { background:#f3f7fd; }
   tr.detail td { background:#fafbfc; padding:0 8px 10px; }
   .detail table { font-size:12.5px; } .detail th, .detail td { padding:5px 6px; }
+  /* 2026-12-08 老闆：任務表跟程式內數據報表一樣——一個任務一列，前面箭頭展開成每天一列 */
+  .caret { display:inline-block; width:20px; height:20px; line-height:20px; text-align:center; border-radius:5px; color:var(--pri); font-size:14px; cursor:pointer; user-select:none; }
+  .caret:hover { background:var(--chip); }
+  .daysbadge { display:inline-block; margin-top:3px; padding:0 7px; border-radius:8px; background:var(--chip); color:var(--pri); font-size:11px; line-height:17px; cursor:pointer; }
+  tr.taskrow.has-days { cursor:pointer; } tr.taskrow.has-days:hover { background:#f3f7fd; }
+  tr.dayline td { background:#f4f5f7; font-size:12.5px; padding-top:5px; padding-bottom:5px; border-bottom:1px dashed var(--line); }
+  tr.dayline.last td { border-bottom:1px solid var(--line); }
+  td.clip { max-width:180px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   @media (max-width:700px){ .hide-m { display:none; } }
 </style>
 </head>
@@ -85,8 +93,8 @@
     <div class="card">
       <h2>發送紀錄</h2>
       <div style="overflow-x:auto"><table>
-        <thead><tr><th>時間</th><th>粉專</th><th>嘗試</th><th>成功</th><th>失敗</th><th>狀態</th><th>錯誤摘要</th></tr></thead>
-        <tbody id="rRows"><tr><td colspan="7" class="muted">載入中...</td></tr></tbody>
+        <thead><tr><th style="width:30px"></th><th>時間</th><th>粉專</th><th class="hide-m">素材</th><th>嘗試</th><th>成功</th><th>失敗</th><th>已跳過</th><th>狀態</th><th class="hide-m">錯誤摘要</th></tr></thead>
+        <tbody id="rRows"><tr><td colspan="10" class="muted">載入中...</td></tr></tbody>
       </table></div>
     </div>
   </div>
@@ -324,17 +332,44 @@ async function loadReferrals(n) {
     $('refCard').style.display = 'block';
   } catch (e) {}
 }
+// ---- 任務表（會員發送紀錄、管理員每日發送紀錄共用）：一個任務一列，跨天的可展開成每天一列 ----
+const _open = new Set();   // 展開中的列 key
+const statusChip = (st) => st === 'completed' ? '<span class="chip">完成</span>' : st === 'running' ? '<span class="chip">進行中</span>' : '<span class="chip bad">' + esc(st) + '</span>';
+const mmdd = (x) => String(x || '').slice(5).replace('-', '/');
+function taskDays(r) { const dl = Array.isArray(r.daily) ? r.daily : []; return (dl.length > 1 || (dl.length === 1 && r.status === 'running')) ? dl : []; }
+function toggleTask(key) {
+  const open = !_open.has(key); if (open) _open.add(key); else _open.delete(key);
+  document.querySelectorAll('tr.dayline[data-p="' + key + '"]').forEach(x => { x.style.display = open ? '' : 'none'; });
+  const c = document.querySelector('.caret[data-k="' + key + '"]'); if (c) c.innerHTML = open ? '&#9662;' : '&#9656;';
+}
+// cols：任務列在「時間」之後、數字欄之前要放的欄位 HTML 陣列；tail：數字欄之後的欄位 HTML 陣列
+function taskRowHtml(key, r, timeHtml, cols, tail) {
+  const days = taskDays(r), open = _open.has(key), dl = Array.isArray(r.daily) ? r.daily : [];
+  const skip = dl.length ? dl.reduce((a, x) => a + (x.skip || 0), 0).toLocaleString() : '—';
+  let h = '<tr class="taskrow' + (days.length ? ' has-days' : '') + '"' + (days.length ? ' onclick="toggleTask(\'' + key + '\')"' : '') + '>' +
+    '<td>' + (days.length ? '<span class="caret" data-k="' + key + '">' + (open ? '&#9662;' : '&#9656;') + '</span>' : '') + '</td>' +
+    '<td style="white-space:nowrap">' + timeHtml + (days.length ? '<br><span class="daysbadge">' + days.length + ' 天 · 每日進度</span>' : '') + '</td>' + cols.join('') +
+    '<td>' + (r.total_attempted || 0).toLocaleString() + '</td><td><b>' + (r.success_count || 0).toLocaleString() + '</b></td>' +
+    '<td>' + (r.fail_count ? '<span class="chip bad">' + r.fail_count.toLocaleString() + '</span>' : '0') + '</td><td class="muted">' + skip + '</td>' + tail.join('') + '</tr>';
+  days.forEach((d, i) => {
+    const ok = d.success || 0, ng = d.fail || 0, span = (d.first || d.last) ? (d.first || '') + '–' + (d.last || '') : '';
+    h += '<tr class="dayline' + (i === days.length - 1 ? ' last' : '') + '" data-p="' + key + '"' + (open ? '' : ' style="display:none"') + '><td></td>' +
+      '<td style="white-space:nowrap;padding-left:14px">' + esc(mmdd(d.day)) + ' <span class="muted">' + esc(span) + '</span></td>' + cols.map(c => c.replace(/>[\s\S]*<\/td>$/, '></td>')).join('') +
+      '<td>' + (ok + ng).toLocaleString() + '</td><td><b>' + ok.toLocaleString() + '</b></td><td>' + (ng ? '<span style="color:var(--warn)">' + ng.toLocaleString() + '</span>' : '0') + '</td>' +
+      '<td class="muted">' + (d.skip || 0).toLocaleString() + '</td>' + tail.map(c => c.replace(/>[\s\S]*<\/td>$/, '></td>')).join('') + '</tr>';
+  });
+  return h;
+}
 async function loadRecords() {
   try {
     const rows = await crpc('sp_portal_records', Object.assign({}, CRED, { p_limit: 200 }));
-    $('rRows').innerHTML = rows.map(r =>
-      '<tr><td style="white-space:nowrap">' + esc(r.start_time || '') + '</td>' +
-      '<td style="max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc((r.fanpage_url || '').replace('https://www.facebook.com/', '')) + '</td>' +
-      '<td>' + r.total_attempted + '</td><td>' + r.success_count + '</td><td>' + r.fail_count + '</td>' +
-      '<td>' + (r.status === 'completed' ? '<span class="chip">完成</span>' : r.status === 'running' ? '<span class="chip">進行中</span>' : '<span class="chip bad">' + esc(r.status) + '</span>') + '</td>' +
-      '<td class="muted" style="max-width:260px">' + esc((r.error_summary || '').slice(0, 120)) + '</td></tr>'
-    ).join('') || '<tr><td colspan="7" class="muted">還沒有發送紀錄</td></tr>';
-  } catch (e) { $('rRows').innerHTML = '<tr><td colspan="7" class="muted">' + esc(e.message) + '</td></tr>'; }
+    $('rRows').innerHTML = rows.map((r, i) => taskRowHtml('m' + (r.task_id || i) + '_' + String(r.start_time || '').replace(/\D/g, ''), r,
+      esc(r.start_time || '') + (r.end_time ? '<span class="muted"> – ' + esc(r.end_time.slice(0, 10) === String(r.start_time || '').slice(0, 10) ? r.end_time.slice(11) : r.end_time.slice(5)) + '</span>' : ''),
+      ['<td class="clip">' + esc((r.fanpage_url || '').replace('https://www.facebook.com/', '')) + '</td>',
+       '<td class="clip hide-m">' + esc(r.content_files || '') + '</td>'],
+      ['<td>' + statusChip(r.status) + '</td>', '<td class="muted hide-m" style="max-width:240px">' + esc((r.error_summary || '').slice(0, 120)) + '</td>'])
+    ).join('') || '<tr><td colspan="10" class="muted">還沒有發送紀錄</td></tr>';
+  } catch (e) { $('rRows').innerHTML = '<tr><td colspan="10" class="muted">' + esc(e.message) + '</td></tr>'; }
 }
 
 // ================= 管理員 =================
@@ -485,7 +520,6 @@ async function openDaily(i, days) {
   try { d = await rpc('adm_user_daily', { p_username: u.username, p_days: days }); } catch (e) { $('mdBody').innerHTML = rangeBar + '<div class="muted">' + esc(e.message) + '</div>'; return; }
   // 2026-11-27 老闆：跟程式內的數據報表一樣——一個任務一筆（開始日），再分列各日期各發幾則。
   // 程式 1.6.25 起任務結束會帶 daily=[{day,success,fail,skip,first,last}]；舊紀錄沒有 daily，整筆算在開始日。
-  const mmdd = (s) => String(s || '').slice(5).replace('-', '/');
   const dayLine = (r) => {
     const dl = Array.isArray(r.daily) ? r.daily : [];
     if (dl.length < 2) return '';
@@ -500,7 +534,15 @@ async function openDaily(i, days) {
   });
   if (!(d.daily || []).length) { $('mdBody').innerHTML = rangeBar + '<div class="muted">這段期間沒有發送紀錄</div>'; return; }
   const tot = d.daily.reduce((a, x) => ({ at: a.at + (x.attempted || 0), s: a.s + (x.success || 0), f: a.f + (x.fail || 0) }), { at: 0, s: 0, f: 0 });
-  let html = rangeBar + '<p class="muted" style="margin-bottom:8px">合計 ' + (d.task_count != null ? d.task_count : (d.records || []).length) + ' 個任務、嘗試 ' + tot.at.toLocaleString() + '、成功 ' + tot.s.toLocaleString() + '、失敗 ' + tot.f.toLocaleString() + '。數字是每天實際送出的（跨天任務拆到各天；1.6.25 以前的舊紀錄整筆算在開始日）。點日期展開當天有在跑的任務。</p>' +
+  let html = rangeBar + '<p class="muted" style="margin-bottom:8px">合計 ' + (d.task_count != null ? d.task_count : (d.records || []).length) + ' 個任務、嘗試 ' + tot.at.toLocaleString() + '、成功 ' + tot.s.toLocaleString() + '、失敗 ' + tot.f.toLocaleString() + '。數字是每天實際送出的（跨天任務拆到各天；1.6.25 以前的舊紀錄整筆算在開始日）。任務前面有箭頭的可以點開看每天發了幾則；下面「每日合計」點日期可看當天有在跑的任務。</p>' +
+    '<h3 style="margin:4px 0 6px">任務紀錄</h3><div style="overflow-x:auto;margin-bottom:16px"><table><thead><tr><th style="width:30px"></th><th>時間</th><th>帳號</th><th>粉專</th><th class="hide-m">素材</th><th>嘗試</th><th>成功</th><th>失敗</th><th>已跳過</th><th>狀態</th><th class="hide-m">錯誤摘要</th></tr></thead><tbody>' +
+    (d.records || []).map((r, i) => taskRowHtml('a' + i, r,
+      esc(mmdd(r.day)) + ' ' + esc(r.start_time || '') + (r.end_time ? '<span class="muted"> – ' + (r.end_day && r.end_day !== r.day ? esc(mmdd(r.end_day)) + ' ' : '') + esc(r.end_time) + '</span>' : ''),
+      ['<td class="clip" style="max-width:150px">' + esc(r.account_id || '') + '</td>',
+       '<td class="clip" style="max-width:150px">' + esc((r.fanpage_url || '').replace('https://www.facebook.com/', '')) + '</td>',
+       '<td class="clip hide-m" style="max-width:150px">' + esc(r.content_files || '') + '</td>'],
+      ['<td>' + statusChip(r.status) + '</td>', '<td class="muted hide-m" style="max-width:200px">' + esc((r.error_summary || '').slice(0, 100)) + '</td>'])).join('') +
+    '</tbody></table></div><h3 style="margin:4px 0 6px">每日合計</h3>' +
     '<div style="overflow-x:auto"><table><thead><tr><th>日期</th><th>任務數</th><th>嘗試</th><th>成功</th><th>失敗</th></tr></thead><tbody>';
   d.daily.forEach((x, k) => {
     html += '<tr class="dayrow" onclick="toggleDay(' + k + ')"><td><b>' + esc(x.day) + '</b></td><td>' + x.tasks + '</td><td>' + (x.attempted || 0) + '</td><td>' + (x.success || 0) + '</td><td>' + ((x.fail || 0) ? '<span class="chip bad">' + x.fail + '</span>' : '0') + '</td></tr>';
