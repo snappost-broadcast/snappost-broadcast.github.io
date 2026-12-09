@@ -352,8 +352,10 @@ function taskRowHtml(key, r, timeHtml, cols, tail) {
   const skip = dl.length ? dl.reduce((a, x) => a + (x.skip || 0), 0).toLocaleString() : '—';
   const hid = open ? '' : ' style="display:none"', span = 5 + cols.length + tail.length;
   const url = String(r.fanpage_url || ''), safe = /^https?:\/\//i.test(url);
+  const pid = (url.match(/[?&]asset_id=(\d+)/) || [])[1], purl = pid ? 'https://www.facebook.com/' + pid : '';   // 收件匣網址的 asset_id＝粉專編號
   const info = [['帳號', r.account_id ? esc(r.account_id) : ''],
-    ['粉專', url ? (safe ? '<a href="' + esc(url) + '" target="_blank" rel="noopener">' + esc(url) + '</a>' : '<span>' + esc(url) + '</span>') : ''],
+    ['粉專頁面', purl ? '<a href="' + purl + '" target="_blank" rel="noopener">' + purl + '</a>' : ''],
+    [pid ? '收件匣網址' : '粉專', url ? (safe ? '<a href="' + esc(url) + '" target="_blank" rel="noopener">' + esc(url) + '</a>' : '<span>' + esc(url) + '</span>') : ''],
     ['素材', r.content_files ? esc(taskFiles(r.content_files)) : ''], ['錯誤摘要', r.error_summary ? esc(r.error_summary) : '']]
     .filter(x => x[1]).map(x => '<b>' + x[0] + '</b>' + (x[1].charAt(0) === '<' ? x[1] : '<span>' + x[1] + '</span>')).join('');
   let h = '<tr class="taskrow" onclick="toggleTask(\'' + key + '\')">' +
